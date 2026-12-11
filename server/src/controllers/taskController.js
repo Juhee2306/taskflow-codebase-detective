@@ -2,9 +2,21 @@ import Task from "../models/Task.js";
 import Comment from "../models/Comment.js";
 import Project from "../models/Project.js";
 
+async function getAccessibleProjectIds(userId) {
+  return Project.find({ $or: [{ owner: userId }, { members: userId }] }).distinct("_id");
+}
+
+async function findAccessibleTask(taskId, userId) {
+  const projectIds = await getAccessibleProjectIds(userId);
+  return Task.findOne({ _id: taskId, project: { $in: projectIds } });
+}
+
 export async function listTasks(req, res) {
-  const filter = {};
-  if (req.query.project) filter.project = req.query.project;
+  const projectIds = await getAccessibleProjectIds(req.user._id);
+  if (req.query.project && !projectIds.some((id) => id.toString() === req.query.project)) {
+    return res.status(404).json({ message: "Project not found" });
+  }
+  const filter = { project: req.query.project ? req.query.project : { $in: projectIds } };
   if (req.query.status) filter.status = req.query.status;
   if (req.query.search) filter.title = { $regex: req.query.search, $options: "i" };
 
@@ -24,19 +36,30 @@ export async function createTask(req, res) {
 }
 
 export async function updateTask(req, res) {
-  const task = await Task.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
+  const projectIds = await getAccessibleProjectIds(req.user._id);
+  if (req.body.project && !projectIds.some((id) => id.toString() === String(req.body.project))) {
+    return res.status(404).json({ message: "Task not found" });
+  }
+  const task = await Task.findOneAndUpdate(
+    { _id: req.params.id, project: { $in: projectIds } },
+    req.body,
+    { new: true, runValidators: true }
+  );
   if (!task) return res.status(404).json({ message: "Task not found" });
   res.json(task);
 }
 
 export async function deleteTask(req, res) {
-  const task = await Task.findByIdAndDelete(req.params.id);
+  const projectIds = await getAccessibleProjectIds(req.user._id);
+  const task = await Task.findOneAndDelete({ _id: req.params.id, project: { $in: projectIds } });
   if (!task) return res.status(404).json({ message: "Task not found" });
   await Comment.deleteMany({ task: task._id });
   res.json({ message: "Task deleted" });
 }
 
 export async function addComment(req, res) {
+  const task = await findAccessibleTask(req.params.id, req.user._id);
+  if (!task) return res.status(404).json({ message: "Task not found" });
   const { body } = req.body;
   if (!body?.trim()) return res.status(400).json({ message: "Comment cannot be empty" });
   const comment = await Comment.create({ task: req.params.id, author: req.user._id, body });
@@ -44,6 +67,8 @@ export async function addComment(req, res) {
 }
 
 export async function getComments(req, res) {
+  const task = await findAccessibleTask(req.params.id, req.user._id);
+  if (!task) return res.status(404).json({ message: "Task not found" });
   const comments = await Comment.find({ task: req.params.id })
     .populate("author", "name")
     .sort({ createdAt: 1 });
