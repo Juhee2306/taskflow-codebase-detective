@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Link, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import api from "./api";
 
@@ -72,6 +72,12 @@ function Dashboard() {
   const [projectError, setProjectError] = useState("");
   const [projectSuccess, setProjectSuccess] = useState("");
   const [search, setSearch] = useState("");
+  const [editingTask, setEditingTask] = useState(null);
+  const [taskEditError, setTaskEditError] = useState("");
+  const [commentsByTask, setCommentsByTask] = useState({});
+  const [commentDrafts, setCommentDrafts] = useState({});
+  const [commentErrors, setCommentErrors] = useState({});
+  const [expandedComments, setExpandedComments] = useState({});
 
   async function load() {
     try {
@@ -109,6 +115,60 @@ function Dashboard() {
     try { await api.delete(`/tasks/${id}`); load(); }
     catch (err) { setError(err.response?.data?.message || "Could not delete task"); }
   }
+  function editTask(task) {
+    setTaskEditError("");
+    setEditingTask({
+      _id: task._id,
+      title: task.title,
+      description: task.description || "",
+      status: task.status,
+      priority: task.priority,
+      dueDate: task.dueDate ? new Date(task.dueDate).toISOString().slice(0, 10) : ""
+    });
+  }
+  async function saveTaskEdit(e) {
+    e.preventDefault();
+    setTaskEditError("");
+    try {
+      await api.put(`/tasks/${editingTask._id}`, {
+        title: editingTask.title,
+        description: editingTask.description,
+        status: editingTask.status,
+        priority: editingTask.priority,
+        dueDate: editingTask.dueDate || null
+      });
+      setEditingTask(null);
+      await load();
+    } catch (err) { setTaskEditError(err.response?.data?.message || "Could not save task"); }
+  }
+  async function toggleComments(taskId) {
+    const isExpanded = !expandedComments[taskId];
+    setExpandedComments(current => ({ ...current, [taskId]: isExpanded }));
+    if (!isExpanded) return;
+    try {
+      const { data } = await api.get(`/tasks/${taskId}/comments`);
+      setCommentsByTask(current => ({ ...current, [taskId]: data }));
+    } catch (err) {
+      setCommentErrors(current => ({ ...current, [taskId]: err.response?.data?.message || "Could not load comments" }));
+    }
+  }
+  async function addComment(e, taskId) {
+    e.preventDefault();
+    const body = (commentDrafts[taskId] || "").trim();
+    if (!body) {
+      setCommentErrors(current => ({ ...current, [taskId]: "Comment cannot be empty" }));
+      return;
+    }
+    setCommentErrors(current => ({ ...current, [taskId]: "" }));
+    try {
+      await api.post(`/tasks/${taskId}/comments`, { body });
+      const { data } = await api.get(`/tasks/${taskId}/comments`);
+      setCommentsByTask(current => ({ ...current, [taskId]: data }));
+      setCommentDrafts(current => ({ ...current, [taskId]: "" }));
+    } catch (err) {
+      setCommentErrors(current => ({ ...current, [taskId]: err.response?.data?.message || "Could not add comment" }));
+    }
+  }
   const visibleTasks = tasks.filter(t => t.title.toLowerCase().includes(search.toLowerCase()));
 
   return <main className="container">
@@ -128,11 +188,29 @@ function Dashboard() {
         <select value={project} onChange={e=>setProject(e.target.value)}>{projects.map(p=><option key={p._id} value={p._id}>{p.name}</option>)}</select>
         <button>Add task</button>
       </form>
-      <div className="task-list">{visibleTasks.map(task=><article className="task" key={task._id}>
+      <div className="task-list">{visibleTasks.map(task=><Fragment key={task._id}><article className="task">
         <div><strong>{task.title}</strong><p>{task.project?.name || "Project"} · {task.assignee?.name || "Unassigned"}</p></div>
         <span className={`status ${task.status}`}>{task.status}</span>
-        <div className="actions"><button className="secondary" onClick={()=>completeTask(task)}>Complete</button><button className="danger" onClick={()=>removeTask(task._id)}>Delete</button></div>
-      </article>)}
+        <div className="actions" style={{ flexWrap: "wrap" }}><button className="secondary" onClick={()=>editTask(task)}>Edit</button><button className="secondary" onClick={()=>completeTask(task)}>Complete</button><button className="danger" onClick={()=>removeTask(task._id)}>Delete</button><button className="secondary" onClick={()=>toggleComments(task._id)}>{expandedComments[task._id] ? "Hide comments" : "Comments"}</button></div>
+      </article>
+      {editingTask?._id === task._id && <form className="new-task" onSubmit={saveTaskEdit}>
+        <input aria-label="Task title" value={editingTask.title} onChange={e=>setEditingTask(current=>({...current,title:e.target.value}))} required />
+        <input aria-label="Description" placeholder="Description" value={editingTask.description} onChange={e=>setEditingTask(current=>({...current,description:e.target.value}))} />
+        <select aria-label="Status" value={editingTask.status} onChange={e=>setEditingTask(current=>({...current,status:e.target.value}))}><option value="todo">To do</option><option value="in-progress">In progress</option><option value="done">Done</option></select>
+        <select aria-label="Priority" value={editingTask.priority} onChange={e=>setEditingTask(current=>({...current,priority:e.target.value}))}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
+        <input aria-label="Due date" type="date" value={editingTask.dueDate} onChange={e=>setEditingTask(current=>({...current,dueDate:e.target.value}))} />
+        <button>Save changes</button><button className="secondary" type="button" onClick={()=>setEditingTask(null)}>Cancel</button>
+        {taskEditError && <p className="error">{taskEditError}</p>}
+      </form>}
+      {expandedComments[task._id] && <div className="task-comments">
+        {(commentsByTask[task._id] || []).map(comment=><p key={comment._id}><strong>{comment.author?.name || "User"}:</strong> {comment.body}</p>)}
+        <form className="new-task" onSubmit={e=>addComment(e,task._id)}>
+          <input aria-label="New comment" placeholder="Write a comment" value={commentDrafts[task._id] || ""} onChange={e=>setCommentDrafts(current=>({...current,[task._id]:e.target.value}))} required />
+          <button>Add comment</button>
+        </form>
+        {commentErrors[task._id] && <p className="error">{commentErrors[task._id]}</p>}
+      </div>}
+      </Fragment>)}
       {!visibleTasks.length && <p className="empty">No tasks found.</p>}</div>
     </section>
     <section className="panel projects"><p className="eyebrow">YOUR WORKSPACES</p><h2>Projects</h2>
