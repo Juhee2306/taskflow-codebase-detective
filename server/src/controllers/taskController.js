@@ -31,6 +31,11 @@ export async function listTasks(req, res) {
 export async function createTask(req, res) {
   const { title, description, project, assignee, priority, dueDate } = req.body;
   if (!title || !project) return res.status(400).json({ message: "Title and project are required" });
+  const accessibleProject = await Project.findOne({
+    _id: project,
+    $or: [{ owner: req.user._id }, { members: req.user._id }]
+  });
+  if (!accessibleProject) return res.status(404).json({ message: "Project not found" });
   const task = await Task.create({ title, description, project, assignee, priority, dueDate, createdBy: req.user._id });
   res.status(201).json(task);
 }
