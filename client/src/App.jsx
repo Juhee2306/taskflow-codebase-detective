@@ -3,22 +3,61 @@ import { Link, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import api from "./api";
 
 function Login({ onLogin }) {
+  const [isRegistering, setIsRegistering] = useState(false);
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("admin@taskflow.local");
   const [password, setPassword] = useState("Admin123!");
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
   async function submit(e) {
     e.preventDefault();
+    setError("");
+    setSuccess("");
+    if (isRegistering && !name.trim()) {
+      setError("Name is required");
+      return;
+    }
     try {
-      const { data } = await api.post("/auth/login", { email, password });
-      localStorage.setItem("taskflow_token", data.token);
-      onLogin(data.user);
-    } catch (err) { setError(err.response?.data?.message || "Login failed"); }
+      if (isRegistering) {
+        await api.post("/auth/register", { name, email, password });
+        setSuccess("Registration successful. Please sign in.");
+        setIsRegistering(false);
+        setPassword("");
+      } else {
+        const { data } = await api.post("/auth/login", { email, password });
+        localStorage.setItem("taskflow_token", data.token);
+        onLogin(data.user);
+      }
+    } catch (err) {
+      setError(err.response?.data?.message || (isRegistering ? "Registration failed" : "Login failed"));
+    }
   }
-  return <div className="auth-card"><h1>Welcome to TaskFlow</h1><p>Sign in to manage your projects.</p>
-    <form onSubmit={submit}><label>Email<input value={email} onChange={e=>setEmail(e.target.value)} /></label>
-      <label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} /></label>
-      {error && <p className="error">{error}</p>}<button>Sign in</button></form>
-    <small>Training demo: admin@taskflow.local / Admin123!</small></div>;
+  function toggleMode() {
+    setError("");
+    setSuccess("");
+    if (!isRegistering) {
+      setName("");
+      setEmail("");
+      setPassword("");
+    } else {
+      setPassword("");
+    }
+    setIsRegistering(!isRegistering);
+  }
+
+  return <div className="auth-card"><h1>{isRegistering ? "Create your account" : "Welcome to TaskFlow"}</h1><p>{isRegistering ? "Register to start managing your projects." : "Sign in to manage your projects."}</p>
+    <form onSubmit={submit}>
+      {isRegistering && <label>Name<input value={name} onChange={e=>setName(e.target.value)} required /></label>}
+      <label>Email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required /></label>
+      <label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required /></label>
+      {error && <p className="error">{error}</p>}
+      {success && <p role="status">{success}</p>}
+      <button>{isRegistering ? "Create account" : "Sign in"}</button>
+    </form>
+    <button className="secondary" type="button" onClick={toggleMode}>{isRegistering ? "Already have an account? Sign in" : "Create an account"}</button>
+    {!isRegistering && <small>Training demo: admin@taskflow.local / Admin123!</small>}
+  </div>;
 }
 
 function Dashboard() {
