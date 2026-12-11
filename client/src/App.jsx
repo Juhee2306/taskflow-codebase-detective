@@ -67,6 +67,10 @@ function Dashboard() {
   const [error, setError] = useState("");
   const [title, setTitle] = useState("");
   const [project, setProject] = useState("");
+  const [projectName, setProjectName] = useState("");
+  const [projectDescription, setProjectDescription] = useState("");
+  const [projectError, setProjectError] = useState("");
+  const [projectSuccess, setProjectSuccess] = useState("");
   const [search, setSearch] = useState("");
 
   async function load() {
@@ -84,6 +88,18 @@ function Dashboard() {
       await api.post("/tasks", { title, project });
       setTitle(""); load();
     } catch (err) { setError(err.response?.data?.message || "Could not create task"); }
+  }
+  async function addProject(e) {
+    e.preventDefault();
+    setProjectError("");
+    setProjectSuccess("");
+    try {
+      await api.post("/projects", { name: projectName, description: projectDescription });
+      setProjectName("");
+      setProjectDescription("");
+      await load();
+      setProjectSuccess("Project created successfully.");
+    } catch (err) { setProjectError(err.response?.data?.message || "Could not create project"); }
   }
   async function completeTask(task) {
     try { await api.put(`/tasks/${task._id}`, { status: "done" }); load(); }
@@ -120,6 +136,13 @@ function Dashboard() {
       {!visibleTasks.length && <p className="empty">No tasks found.</p>}</div>
     </section>
     <section className="panel projects"><p className="eyebrow">YOUR WORKSPACES</p><h2>Projects</h2>
+      <form className="new-task" onSubmit={addProject}>
+        <input placeholder="Project name" value={projectName} onChange={e=>setProjectName(e.target.value)} required />
+        <input placeholder="Description (optional)" value={projectDescription} onChange={e=>setProjectDescription(e.target.value)} />
+        <button>Create project</button>
+      </form>
+      {projectError && <p className="error">{projectError}</p>}
+      {projectSuccess && <p role="status">{projectSuccess}</p>}
       {projects.map(p=><div className="project-row" key={p._id}><div><strong>{p.name}</strong><p>{p.description}</p></div><span>{p.owner?.name || "Owner"}</span></div>)}
     </section>
   </main>;
